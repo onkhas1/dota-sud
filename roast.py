@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 ATTEMPTS = 2
 RETRY_DELAY = 3
 REQUEST_TIMEOUT_S = 30.0
-DEFAULT_MODELS = "llama-3.3-70b-versatile,llama-3.1-8b-instant"
+DEFAULT_MODELS = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
 
 PROMPT = """Ты кореш из компании друзей, которые в одной комнате играют в Dota 2 Turbo ради угара. Твоя задача: коротко и точно поддеть каждого за самую нелепую вещь в его катке, с русским матом и чёрным юмором.
 

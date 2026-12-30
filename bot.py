@@ -383,6 +383,8 @@ async def on_text(message: Message) -> None:
     if is_reply_to_bot or is_mention:
         if throttled(message.from_user.id if message.from_user else message.chat.id):
             return
+        with contextlib.suppress(TelegramAPIError):
+            await message.bot.send_chat_action(message.chat.id, "typing")
         reply_msg_id = message.reply_to_message.message_id if is_reply_to_bot and message.reply_to_message else None
         match_ctx = db.get_match_context(message.chat.id, reply_msg_id)
         players = match_ctx.get("players", []) if match_ctx else []

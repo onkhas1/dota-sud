@@ -13,10 +13,13 @@ from analyze import TeamReport
 log = logging.getLogger(__name__)
 ATTEMPTS = 2
 RETRY_DELAY = 3
-REQUEST_TIMEOUT_S = 30.0
-REQUEST_TIMEOUT_MS = 35_000
-DEFAULT_GEMINI_MODELS = "gemini-3.8-flash,gemini-3.5-flash,gemini-3.1-flash-lite"
+REQUEST_TIMEOUT_S = 20.0
+REQUEST_TIMEOUT_MS = 15_000
+DEFAULT_GEMINI_MODELS = "gemini-3.1-flash-lite,gemini-3.5-flash,gemini-2.5-flash"
 DEFAULT_GROQ_MODELS = "qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b"
+
+_gemini_client = None
+_groq_client = None
 
 PROMPT = """Ты кореш из компании друзей, которые в одной комнате играют в Dota 2 Turbo ради угара. Твоя задача: коротко и точно поддеть каждого за самую нелепую вещь в его катке, с русским матом и чёрным юмором.
 
@@ -59,7 +62,8 @@ DEBATE_PROMPT = """Ты «Всратый аналитик» — саркасти
 Тебе ответили в чате (или позвали в спор). Отвечай коротко (1–3 предложения, до 300 символов), живо, с дружеским матом и без канцелярита.
 
 Правила спора:
-- Опирайся на реальные цифры из match_context (урон по героям/вышкам, нетворс, смерти, варды, станы, таймлайн, странные покупки). Если цифр по катке нет — отшутись по факту сообщения.
+- Если сообщение НЕ про прошлую катку (просто треп, вопрос, подъёб, зовут играть) — отвечай строго по теме сообщения и НЕ приплетай прошлую катку и героев из неё насильно.
+- Если спор реально про игру или конкретный разбор — опирайся на реальные цифры из match_context (урон по героям/вышкам, нетворс, смерти, варды, станы, таймлайн, странные покупки).
 - Если игрок оправдывается, но цифры против него — добивай фактами.
 - Если игрок привёл норм аргумент и перевёл стрелки на тиммейта, а в цифрах у того реально провал — можешь переобуться и поддержать наезд на тиммейта.
 - Не используй штампы («цирк», «сброд», «симулятор», «это был не X, а Y»). Границы те же: без суицида и расизма.
@@ -234,16 +238,19 @@ def _groq_models() -> list[str]:
 
 
 def _ask_gemini(prompt: str, json_mode: bool = False, temperature: float = 1.0) -> str | None:
+    global _gemini_client
     key = os.getenv("GEMINI_API_KEY")
     if not key:
         return None
     from google import genai
     from google.genai import types
 
-    client = genai.Client(
-        api_key=key,
-        http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1)),
-    )
+    if _gemini_client is None:
+        _gemini_client = genai.Client(
+            api_key=key,
+            http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1)),
+        )
+    client = _gemini_client
     cfg_kwargs: dict = {
         "temperature": temperature,
         "safety_settings": [
@@ -271,10 +278,13 @@ def _ask_gemini(prompt: str, json_mode: bool = False, temperature: float = 1.0) 
 
 
 def _ask_groq(prompt: str, json_mode: bool = False, temperature: float = 0.7, max_tokens: int = 900) -> str | None:
+    global _groq_client
     key = os.getenv("GROQ_API_KEY")
     if not key:
         return None
-    client = Groq(api_key=key, timeout=REQUEST_TIMEOUT_S)
+    if _groq_client is None:
+        _groq_client = Groq(api_key=key, timeout=REQUEST_TIMEOUT_S)
+    client = _groq_client
     kwargs: dict = {
         "messages": [{"role": "user", "content": prompt}],
         "temperature": temperature,

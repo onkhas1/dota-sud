@@ -13,7 +13,7 @@ Telegram-бот для компании друзей по Dota 2 Turbo: авто
 ## Переменные окружения (`.env` / Dockhost)
 - `BOT_TOKEN` — токен Telegram-бота
 - `GROQ_API_KEY` — ключ Groq API
-- `GROQ_MODELS` — опционально, список моделей через запятую (по умолчанию `openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b`)
+- `GROQ_MODELS` — опционально, список моделей через запятую (по умолчанию `qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b`)
 - `DB_PATH` — путь к SQLite (по умолчанию `data/dota_sud.db`, в Docker `/app/data/dota_sud.db`)
 - `PORT` — опционально, HTTP healthcheck порт (`/health`, в Docker `8080`)
 

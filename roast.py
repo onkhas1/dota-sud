@@ -14,7 +14,7 @@ log = logging.getLogger(__name__)
 ATTEMPTS = 2
 RETRY_DELAY = 3
 REQUEST_TIMEOUT_S = 30.0
-DEFAULT_MODELS = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
+DEFAULT_MODELS = "qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b"
 
 PROMPT = """Ты кореш из компании друзей, которые в одной комнате играют в Dota 2 Turbo ради угара. Твоя задача: коротко и точно поддеть каждого за самую нелепую вещь в его катке, с русским матом и чёрным юмором.
 
@@ -42,14 +42,16 @@ PROMPT = """Ты кореш из компании друзей, которые �
 
 Правила:
 - используй только факты из данных, ничего не выдумывай. Не пересказывай статистику и не перечисляй цифры;
-- предметы и способности называй как в данных или как игроки в Доте, дословно не переводи;
+- пиши строго на грамотном живом русском языке, без выдуманных слов и кальки;
+- строго проверяй slot и name каждого игрока: не перепутай игроков между собой;
+- предметы и способности называй как в данных или как игроки в Доте, дословно не переводи (Bloodstone — это Bloodstone, а не «кровь»);
 - тот, кто чаще всех убивал игрока, называется хейтер;
 - role показывает роль. Саппорта не ругай за мало урона и золота;
 - ругайся как хочешь, в том числе грязно и не политкорректно. Две границы: никаких шуток про самоубийство и самоповреждение и никаких оскорблений по национальности и расе;
 - не используй заезженное: «цирк», «сброд», «косплеил», «симулятор», «удали игру», «таверна», «позор», конструкции вроде «это был не X, а Y» и «видимо, чтобы»;
 - не пиши от лица команды, обращайся к игроку по name.
 
-Ответь строго JSON: {{"players":[{{"slot":0,"roast":"..."}}],"verdict":"...","quote":"..."}}"""
+Ответь строго JSON: {{"players":[{{"slot":0,"name":"...","roast":"..."}}],"verdict":"...","quote":"..."}}"""
 
 DEBATE_PROMPT = """Ты «Всратый аналитик» — саркастичный кореш в групповом чате друзей по Dota 2 Turbo.
 Тебе ответили в чате (или позвали в спор). Отвечай коротко (1–3 предложения, до 300 символов), живо, с дружеским матом и без канцелярита.
@@ -262,7 +264,7 @@ def make_roasts(report: TeamReport, history_notes: list[str] | None = None) -> t
         ),
         data=_facts(report, history_notes),
     )
-    raw = _ask_groq(prompt, json_mode=True, temperature=0.95, max_tokens=1100)
+    raw = _ask_groq(prompt, json_mode=True, temperature=0.65, max_tokens=1100)
     if raw:
         parsed = _parse(raw, report)
         if parsed:
@@ -285,7 +287,7 @@ def make_debate_reply(
         history=json.dumps(history_notes or [], ensure_ascii=False),
         match_context=json.dumps(match_context or {}, ensure_ascii=False),
     )
-    raw = _ask_groq(prompt, json_mode=False, temperature=0.9, max_tokens=260)
+    raw = _ask_groq(prompt, json_mode=False, temperature=0.7, max_tokens=260)
     if raw and not BANNED.search(raw):
         return raw[:450]
     return random.choice(FALLBACK_DEBATE)
@@ -298,7 +300,7 @@ def make_ping_text(kind: str, names: list[str], extra: str = "") -> str:
             f"Ты бот-кореш в чате по Dota 2. Игрок {names[0] if names else 'кто-то'} нажал «Пас» на сбор в Доту. "
             f"Напиши 1 короткую язвительную фразу до 120 символов (без кавычек, можно лёгкий мат). {extra}"
         )
-        raw = _ask_groq(prompt, json_mode=False, temperature=0.95, max_tokens=120)
+        raw = _ask_groq(prompt, json_mode=False, temperature=0.7, max_tokens=120)
         if raw and not BANNED.search(raw):
             return raw[:180]
         return random.choice(FALLBACK_PASS)
@@ -309,7 +311,7 @@ def make_ping_text(kind: str, names: list[str], extra: str = "") -> str:
         f"Напиши 1–2 коротких живых предложения до 180 символов, чтобы позвать их ({tags}) вечером покатать. "
         f"Без официоза и штампов. {extra}"
     )
-    raw = _ask_groq(prompt, json_mode=False, temperature=0.95, max_tokens=160)
+    raw = _ask_groq(prompt, json_mode=False, temperature=0.7, max_tokens=160)
     if raw and not BANNED.search(raw):
         return raw[:260]
     return random.choice(FALLBACK_IDLE_PING)

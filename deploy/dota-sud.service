@@ -1,0 +1,18 @@
+[Unit]
+Description=Dota-sud Telegram bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=dotasud
+WorkingDirectory=/opt/dota-sud
+ExecStart=/opt/dota-sud/.venv/bin/python bot.py
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

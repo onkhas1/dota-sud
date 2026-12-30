@@ -1,4 +1,4 @@
-"""Подколы, споры и живые реплики через Groq. При отказе — заготовки."""
+"""Подколы, споры и живые реплики: Gemini основной, Groq фоллбек, при отказе — заготовки."""
 import json
 import logging
 import os
@@ -14,7 +14,9 @@ log = logging.getLogger(__name__)
 ATTEMPTS = 2
 RETRY_DELAY = 3
 REQUEST_TIMEOUT_S = 30.0
-DEFAULT_MODELS = "qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b"
+REQUEST_TIMEOUT_MS = 35_000
+DEFAULT_GEMINI_MODELS = "gemini-3.8-flash,gemini-3.5-flash,gemini-3.1-flash-lite"
+DEFAULT_GROQ_MODELS = "qwen/qwen3.8-27b,openai/gpt-oss-120b,openai/gpt-oss-20b"
 
 PROMPT = """Ты кореш из компании друзей, которые в одной комнате играют в Dota 2 Turbo ради угара. Твоя задача: коротко и точно поддеть каждого за самую нелепую вещь в его катке, с русским матом и чёрным юмором.
 
@@ -223,11 +225,52 @@ def _parse(text: str, report: TeamReport) -> tuple[dict[int, str], str, str] | N
     return {slot: _clean(line) for slot, line in roasts.items()}, verdict, quote
 
 
+def _gemini_models() -> list[str]:
+    return [m.strip() for m in os.getenv("GEMINI_MODELS", DEFAULT_GEMINI_MODELS).split(",") if m.strip()]
+
+
 def _groq_models() -> list[str]:
-    return [m.strip() for m in os.getenv("GROQ_MODELS", DEFAULT_MODELS).split(",") if m.strip()]
+    return [m.strip() for m in os.getenv("GROQ_MODELS", DEFAULT_GROQ_MODELS).split(",") if m.strip()]
 
 
-def _ask_groq(prompt: str, json_mode: bool = False, temperature: float = 0.9, max_tokens: int = 900) -> str | None:
+def _ask_gemini(prompt: str, json_mode: bool = False, temperature: float = 1.0) -> str | None:
+    key = os.getenv("GEMINI_API_KEY")
+    if not key:
+        return None
+    from google import genai
+    from google.genai import types
+
+    client = genai.Client(
+        api_key=key,
+        http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS, retry_options=types.HttpRetryOptions(attempts=1)),
+    )
+    cfg_kwargs: dict = {
+        "temperature": temperature,
+        "safety_settings": [
+            types.SafetySetting(category=category, threshold=types.HarmBlockThreshold.BLOCK_NONE)
+            for category in (
+                types.HarmCategory.HARM_CATEGORY_HARASSMENT,
+                types.HarmCategory.HARM_CATEGORY_HATE_SPEECH,
+                types.HarmCategory.HARM_CATEGORY_SEXUALLY_EXPLICIT,
+                types.HarmCategory.HARM_CATEGORY_DANGEROUS_CONTENT,
+            )
+        ],
+    }
+    if json_mode:
+        cfg_kwargs["response_mime_type"] = "application/json"
+    config = types.GenerateContentConfig(**cfg_kwargs)
+    for model in _gemini_models():
+        try:
+            resp = client.models.generate_content(model=model, contents=prompt, config=config)
+            content = (resp.text or "").strip()
+            if content:
+                return content
+        except Exception as e:
+            log.warning("Gemini %s не ответил: %s", model, str(e)[:180])
+    return None
+
+
+def _ask_groq(prompt: str, json_mode: bool = False, temperature: float = 0.7, max_tokens: int = 900) -> str | None:
     key = os.getenv("GROQ_API_KEY")
     if not key:
         return None
@@ -253,6 +296,13 @@ def _ask_groq(prompt: str, json_mode: bool = False, temperature: float = 0.9, ma
     return None
 
 
+def _ask_llm(prompt: str, json_mode: bool = False, groq_temp: float = 0.7, max_tokens: int = 900) -> str | None:
+    raw = _ask_gemini(prompt, json_mode=json_mode, temperature=1.0)
+    if raw:
+        return raw
+    return _ask_groq(prompt, json_mode=json_mode, temperature=groq_temp, max_tokens=max_tokens)
+
+
 def make_roasts(report: TeamReport, history_notes: list[str] | None = None) -> tuple[dict[int, str], str, str, bool]:
     """Возвращает (подколы по slot, итог, цитата, сработала ли нейросеть)."""
     prompt = PROMPT.format(
@@ -264,12 +314,12 @@ def make_roasts(report: TeamReport, history_notes: list[str] | None = None) -> t
         ),
         data=_facts(report, history_notes),
     )
-    raw = _ask_groq(prompt, json_mode=True, temperature=0.65, max_tokens=1100)
+    raw = _ask_llm(prompt, json_mode=True, groq_temp=0.65, max_tokens=1100)
     if raw:
         parsed = _parse(raw, report)
         if parsed:
             return *parsed, True
-        log.warning("Groq вернул негодный JSON-разбор")
+        log.warning("LLM вернул негодный JSON-разбор")
     roasts, verdict = _fallback(report)
     return roasts, verdict, "", False
 
@@ -287,7 +337,7 @@ def make_debate_reply(
         history=json.dumps(history_notes or [], ensure_ascii=False),
         match_context=json.dumps(match_context or {}, ensure_ascii=False),
     )
-    raw = _ask_groq(prompt, json_mode=False, temperature=0.7, max_tokens=260)
+    raw = _ask_llm(prompt, json_mode=False, groq_temp=0.7, max_tokens=260)
     if raw and not BANNED.search(raw):
         return raw[:450]
     return random.choice(FALLBACK_DEBATE)
@@ -300,7 +350,7 @@ def make_ping_text(kind: str, names: list[str], extra: str = "") -> str:
             f"Ты бот-кореш в чате по Dota 2. Игрок {names[0] if names else 'кто-то'} нажал «Пас» на сбор в Доту. "
             f"Напиши 1 короткую язвительную фразу до 120 символов (без кавычек, можно лёгкий мат). {extra}"
         )
-        raw = _ask_groq(prompt, json_mode=False, temperature=0.7, max_tokens=120)
+        raw = _ask_llm(prompt, json_mode=False, groq_temp=0.7, max_tokens=120)
         if raw and not BANNED.search(raw):
             return raw[:180]
         return random.choice(FALLBACK_PASS)
@@ -311,7 +361,7 @@ def make_ping_text(kind: str, names: list[str], extra: str = "") -> str:
         f"Напиши 1–2 коротких живых предложения до 180 символов, чтобы позвать их ({tags}) вечером покатать. "
         f"Без официоза и штампов. {extra}"
     )
-    raw = _ask_groq(prompt, json_mode=False, temperature=0.7, max_tokens=160)
+    raw = _ask_llm(prompt, json_mode=False, groq_temp=0.7, max_tokens=160)
     if raw and not BANNED.search(raw):
         return raw[:260]
     return random.choice(FALLBACK_IDLE_PING)

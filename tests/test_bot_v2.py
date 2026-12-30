@@ -21,6 +21,7 @@ class TestDotaSudV2(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         os.environ["DB_PATH"] = str(Path(self._tmp.name) / "test.db")
         os.environ.pop("GROQ_API_KEY", None)
+        os.environ.pop("GEMINI_API_KEY", None)
         db.init_db()
 
     def tearDown(self) -> None:
